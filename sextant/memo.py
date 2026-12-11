@@ -103,21 +103,25 @@ def build(evidence: list[Evidence], facts: dict[str, Any]) -> dict[str, Any]:
         reasons.append(f"24h volume is {turnover:.1f}x the pool liquidity: the book is being churned.")
 
     top_share = flow.get("top_trader_share") or 0
+    window = flow.get("window") or "the fetched window"
+    floor = flow.get("floor_usd")
+    flow_scope = (f"trades above ${floor} in {flow.get('pools_read', 0)} pools, {window}"
+                  if floor else window)
     if top_share >= 0.5:
         score += 15
-        red_flags.append(f"One wallet did {top_share * 100:.0f}% of the recent traded volume.")
+        red_flags.append(f"One wallet did {top_share * 100:.0f}% of the fetched volume ({flow_scope}).")
     elif top_share >= 0.35:
         score += 8
-        reasons.append(f"The busiest wallet did {top_share * 100:.0f}% of the window's volume.")
+        reasons.append(f"The busiest wallet did {top_share * 100:.0f}% of the fetched volume ({flow_scope}).")
 
     if flow.get("net_usd") is not None and flow.get("net_usd") < 0:
         reasons.append(f"Net flow in the window is ${flow['net_usd']:,.0f} (selling).")
 
     for wallet in wallets:
         if (wallet.get("unpriced") or 0) >= 20:
-            score += 5
-            red_flags.append(f"A wallet in this token's flow holds {wallet['unpriced']} unpriced tokens — "
-                             f"the pattern of an airdrop farmer or a serial rug participant.")
+            unknowns.append(f"A wallet in this token's flow holds {wallet['unpriced']} tokens CoinGecko returned "
+                            f"without a price. The cause is unknown — an airdropped dust position, a dead pool or a "
+                            f"listing gap all look the same here — so it is not counted against the token.")
 
     if mint and info:
         if mint.get("decimals") is not None and info.get("decimals") is not None and mint["decimals"] != info["decimals"]:
@@ -131,8 +135,40 @@ def build(evidence: list[Evidence], facts: dict[str, Any]) -> dict[str, Any]:
     unknowns.append("Holder labels are CoinGecko's, not identities; a labelled exchange wallet is not the team.")
     unknowns.append("Nothing here knows the deployer's history or whether the token is a copy of another.")
 
+    checks = [
+        ("Token record (CoinGecko)", "ok" if info else "missing",
+         "name, symbol, decimals and the holder table" if info else "CoinGecko returned no token record"),
+        ("Pools and liquidity", "ok" if pools.get("liquidity_usd") is not None else "missing",
+         "every pool's reserve and volume" if pools.get("liquidity_usd") is not None else "no pool data"),
+        ("Mint account on chain", "ok" if mint else "missing",
+         "supply, decimals and the live authorities" if mint else "the RPC did not return the mint account"),
+        ("Holder concentration", "ok" if top10 is not None else "missing",
+         "ten largest accounts" if top10 is not None else "no holder table, so concentration was not checked"),
+        ("Recent trades", "ok" if flow.get("trades") else "not applicable",
+         f"{flow.get('trades', 0)} trades above the size floor" if flow.get("trades")
+         else "no trade above the size floor: a quiet book, not a verified one"),
+    ]
+    missing = [name for name, status, _ in checks if status == "missing"]
+    complete = not missing
+    coverage = {"checks": [{"name": n, "status": st, "note": note} for n, st, note in checks],
+                "complete": complete, "missing": missing}
+
     score = min(100, score)
     label, level = ("investigable", "ok") if score < 25 else (("caution", "warn") if score < 55 else ("avoid", "bad"))
+    if not complete:
+        withheld = ("Evidence incomplete: " + ", ".join(missing) +
+                    ". No verdict is given on this run — a score built on a missing check would read as a conclusion "
+                    "the evidence does not support. The claims below are what was actually measured.")
+        return {
+            "verdict": {"label": "not concluded", "level": "unknown", "score": None,
+                        "headline": f"{symbol}: not concluded", "summary": withheld},
+            "coverage": coverage,
+            "claims": claims_so_far(evidence, facts),
+            "red_flags": red_flags,
+            "observations": reasons,
+            "unknowns": unknowns,
+            "what_would_change": _would_change(authorities, liquidity, top_share, top10),
+        }
 
     claims = []
     if pools.get("liquidity_usd") is not None:
@@ -159,17 +195,40 @@ def build(evidence: list[Evidence], facts: dict[str, Any]) -> dict[str, Any]:
                             ["deepest_pool_age_days"]))
     if flow.get("top_trader"):
         claims.append(claim(f"The busiest wallet in the window ({flow['top_trader'][:8]}…) did "
-                            f"{top_share * 100:.0f}% of the traded volume.", evidence, ["top_trader"]))
+                            f"{top_share * 100:.0f}% of the fetched volume: trades above ${flow.get('floor_usd')} in "
+                            f"{flow.get('pools_read', 0)} pools, {window}.", evidence, ["top_trader"]))
 
     return {
         "verdict": {"label": label, "level": level, "score": round(score, 1),
                     "headline": f"{symbol}: {label}", "summary": _summary(label, reasons, red_flags)},
+        "coverage": coverage,
         "claims": claims,
         "red_flags": red_flags,
         "observations": reasons,
         "unknowns": unknowns,
         "what_would_change": _would_change(authorities, liquidity, top_share, top10),
     }
+
+
+def claims_so_far(evidence: list[Evidence], facts: dict[str, Any]) -> list[dict[str, Any]]:
+    """Claims for an incomplete run: only what was actually measured."""
+    info = facts.get("token_info", {})
+    pools = facts.get("pools", {})
+    flow = facts.get("pool_flow", {})
+    claims = []
+    if pools.get("liquidity_usd") is not None:
+        claims.append(claim(
+            f"The market is ${pools['liquidity_usd']:,.0f} of pool liquidity across "
+            f"{pools.get('pool_count', 0)} pools, with ${pools.get('volume_h24', 0):,.0f} traded in 24 hours.",
+            evidence, ["liquidity_usd", "volume_h24", "pool_count"]))
+    if flow.get("trades"):
+        claims.append(claim(
+            f"In the recent window, {flow['trades']} trades moved ${flow['buy_usd'] + flow['sell_usd']:,.0f}.",
+            evidence, ["trades_count", "buy_usd", "sell_usd"]))
+    top10 = info.get("top10_pct")
+    if top10 is not None:
+        claims.append(claim(f"The top ten accounts hold {top10:.2f}% of supply.", evidence, ["top10_pct"]))
+    return claims
 
 
 def _summary(label: str, reasons: list[str], red_flags: list[str]) -> str:

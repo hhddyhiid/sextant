@@ -71,6 +71,12 @@ function addStep(event) {
   const node = template.content.cloneNode(true);
   const li = node.querySelector(".step");
   if (event.error) li.classList.add("error");
+  if (event.status) {
+    const tag = document.createElement("span");
+    tag.className = "status " + event.status;
+    tag.textContent = event.status;
+    node.querySelector(".step-head").appendChild(tag);
+  }
   node.querySelector(".tool").textContent = event.tool;
   node.querySelector(".why").textContent = event.reason || "";
   node.querySelector(".ms").textContent = event.ms + " ms";

@@ -3,8 +3,13 @@
 <div class="memo" id="memo">
   <div class="verdict {{ verdict_class(memo.verdict.level) }}" id="verdict">
     <div class="score">
+      {% if memo.verdict.score is not none %}
       <span>{{ '%.0f'|format(memo.verdict.score) }}</span>
       <small>risk</small>
+      {% else %}
+      <span>—</span>
+      <small>no score</small>
+      {% endif %}
     </div>
     <div class="verdict-text">
       <p class="kicker">Verdict</p>
@@ -17,6 +22,23 @@
       {% if memo.explorer %}<a href="{{ memo.explorer }}" target="_blank" rel="noopener">token on Solscan</a>{% endif %}
     </div>
   </div>
+
+  {% if memo.coverage %}
+  <section class="coverage {{ 'complete' if memo.coverage.complete else 'incomplete' }}">
+    <span class="cov-label">Checks this run needed</span>
+    <ul>
+      {% for c in memo.coverage.checks %}
+      <li class="{{ c.status }}"><span class="chip">{{ c.status }}</span> <b>{{ c.name }}</b> — {{ c.note }}</li>
+      {% endfor %}
+    </ul>
+    {% if memo.meta and memo.meta.stop_reason %}
+    <p class="stop">Stopped: {{ memo.meta.stop_reason }}{% if memo.meta.steps %} · {{ memo.meta.steps }} tool calls{% endif %}.</p>
+    {% endif %}
+    {% if not memo.coverage.complete %}
+    <p class="stop">The verdict is withheld, not guessed: the checks above are what this run could not establish.</p>
+    {% endif %}
+  </section>
+  {% endif %}
 
   {% if memo.narration and memo.narration.text %}
   <p class="narration">{{ memo.narration.text }} <span class="byline">— phrased by a model, every number checked</span></p>

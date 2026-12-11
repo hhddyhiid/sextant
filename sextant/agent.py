@@ -30,6 +30,7 @@ class Run:
     def as_dict(self) -> dict[str, Any]:
         return {"mint": self.mint, "steps": self.steps,
                 "evidence": [item.as_dict() for item in self.evidence],
+                "facts": self.facts,
                 "errors": self.errors, "seconds": round(time.time() - self.started, 1)}
 
 
@@ -104,9 +105,11 @@ def investigate_stream(sources: Sources, mint: str, max_steps: int = 9) -> Itera
     run = Run(mint=mint)
     yield {"type": "start", "mint": mint, "tools_available": TOOL_DESCRIPTIONS}
 
+    stopped = "step limit reached"
     for _ in range(max_steps):
         choice = planner.next_tool(run)
         if not choice:
+            stopped = "applicable checks completed"
             break
         name, args, reason = choice
         planner.done.add(name)
@@ -119,8 +122,9 @@ def investigate_stream(sources: Sources, mint: str, max_steps: int = 9) -> Itera
         except Exception as exc:  # a tool must not take the run down
             result = ToolResult(name, args, f"{name} crashed: {exc}", error=str(exc))
         duration = round((time.time() - started) * 1000)
+        status = "error" if result.error else ("partial" if result.facts.get("partial") else "ok")
         step = {"tool": name, "args": args, "reason": reason, "summary": result.summary,
-                "ms": duration, "error": result.error,
+                "ms": duration, "error": result.error, "status": status,
                 "evidence": [item.as_dict() for item in result.evidence]}
         run.steps.append(step)
         if result.error:
@@ -140,8 +144,13 @@ def investigate_stream(sources: Sources, mint: str, max_steps: int = 9) -> Itera
         yield {"type": "step", **step}
 
     memo = memomod.build(run.evidence, run.facts)
+    if run.errors:
+        stopped = "evidence incomplete: " + "; ".join(run.errors[:2])
+    if not memo.get("coverage", {}).get("complete", True):
+        stopped = "evidence incomplete: " + ", ".join(memo["coverage"].get("missing", []))
     memo["meta"] = {"mint": mint, "seconds": round(time.time() - run.started, 1),
                     "steps": len(run.steps), "errors": run.errors,
                     "tools_used": [step["tool"] for step in run.steps],
+                    "stop_reason": stopped,
                     "slot": run.facts.get("slot", {}).get("slot")}
     yield {"type": "memo", "memo": memo, "run": run.as_dict()}

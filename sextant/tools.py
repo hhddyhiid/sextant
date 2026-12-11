@@ -146,6 +146,13 @@ def tool_pools(sources: Sources, mint: str) -> ToolResult:
     return ToolResult("pools", {"mint": mint}, summary, evidence, facts)
 
 
+def facts_window(rows: list[dict[str, Any]]) -> str:
+    times = sorted(row.get("time", "") for row in rows if row.get("time"))
+    if not times:
+        return "window unknown"
+    return f"{times[0][:16].replace('T', ' ')} → {times[-1][:16].replace('T', ' ')} UTC"
+
+
 def tool_pool_flow(sources: Sources, mint: str, pools: list[dict[str, Any]], min_usd: int = 200) -> ToolResult:
     rows = []
     for pool in pools[:2]:
@@ -154,8 +161,10 @@ def tool_pool_flow(sources: Sources, mint: str, pools: list[dict[str, Any]], min
         except UpstreamError:
             continue
     if not rows:
-        return ToolResult("pool_flow", {"min_usd": min_usd}, "No trades above the size floor in the recent window.",
-                          error="no trades")
+        return ToolResult("pool_flow", {"min_usd": min_usd},
+                          "No trade above the size floor in the fetched window: the book is quiet, and that is "
+                          "reported as quiet rather than as a verdict input.",
+                          facts={"trades": 0, "partial": True})
     buys = [row for row in rows if row["kind"] == "buy"]
     sells = [row for row in rows if row["kind"] == "sell"]
     buy_usd = sum(row["volume_usd"] or 0 for row in buys)
@@ -178,8 +187,11 @@ def tool_pool_flow(sources: Sources, mint: str, pools: list[dict[str, Any]], min
         Evidence("traded_usd", "Traded in window", total, money(total), "CoinGecko pool trades", "pool trades"),
         Evidence("top_trader", "Busiest wallet", top_wallet, f"{top_wallet} ({money(top_usd)})",
                  "CoinGecko pool trades", "pool trades"),
-        Evidence("top_trader_share_pct", "Busiest wallet share", round(top_usd / total * 100, 1) if total else 0.0,
-                 f"{top_usd / total * 100:.0f}%" if total else "unknown", "CoinGecko pool trades", "pool trades"),
+        Evidence("top_trader_share_pct", "Busiest wallet share",
+                 round(top_usd / total * 100, 1) if total else 0.0,
+                 f"{top_usd / total * 100:.0f}% of {money(total)} in trades above ${min_usd} in the "
+                 f"{len(pools[:2])} busiest pools, {facts_window(rows)}" if total else "unknown",
+                 "CoinGecko pool trades", "pool trades"),
         Evidence("wallets", "Distinct wallets", len(wallets), f"{len(wallets)}", "CoinGecko pool trades",
                  "pool trades"),
     ]
@@ -188,7 +200,12 @@ def tool_pool_flow(sources: Sources, mint: str, pools: list[dict[str, Any]], min
              "top_trader_share": (top_usd / total) if total else 0.0, "wallets": len(wallets),
              "trades": len(rows)}
     share = (top_usd / total * 100) if total else 0
-    summary = (f"{len(rows)} trades over {money(total)}: buys {money(buy_usd)}, sells {money(sell_usd)}, "
+    times = sorted(row.get("time", "") for row in rows if row.get("time"))
+    window = f"{times[0][:16].replace('T', ' ')} → {times[-1][:16].replace('T', ' ')} UTC" if times else "unknown window"
+    facts["window"] = window
+    facts["floor_usd"] = min_usd
+    facts["pools_read"] = len(pools[:2])
+    summary = (f"{len(rows)} trades over {money(total)} in {window}: buys {money(buy_usd)}, sells {money(sell_usd)}, "
                f"net {money(buy_usd - sell_usd)}; busiest wallet did {share:.0f}% of it")
     return ToolResult("pool_flow", {"min_usd": min_usd}, summary, evidence, facts)
 
@@ -248,7 +265,9 @@ def tool_news(sources: Sources, coin_id: str | None, symbol: str | None) -> Tool
         matched = [row for row in rows if symbol.lower() in (row.get("title", "") + " " + row.get("url", "")).lower()]
     if not matched:
         return ToolResult("news", {"coin_id": coin_id or ""},
-                          "No headline on CoinGecko's current news page mentions this token.", facts={"matched": 0})
+                          f"No item on the news page fetched for this run ({len(rows)} headlines) is tagged with this "
+                          f"coin. That is a fact about one fetched page, not evidence that nothing was written.",
+                          facts={"matched": 0, "page_size": len(rows)})
     top = matched[:3]
     evidence = [Evidence("news", "Headlines", len(top), " | ".join(row["title"][:70] for row in top),
                          "CoinGecko news", "/news")]

@@ -8,7 +8,7 @@ it found, the things it cannot know — and under all of it, every reading it us
 second it was read.
 
 - Live app → **https://check.amerb.com/sextant/**
-- Demo video (2 min 23 s) → **https://check.amerb.com/sextant/demo.mp4**
+- Demo video (2 min 15 s) → **https://check.amerb.com/sextant/demo.mp4**
 - Any token as JSON → `https://check.amerb.com/sextant/api/investigate/<mint>`
 - A saved run → `https://check.amerb.com/sextant/report/<run_id>` (every memo carries its own permalink)
 
@@ -75,6 +75,17 @@ A $40M token with clean authorities and spread-out flow gets six calls and stops
 its volume gets the holder table and then that wallet's portfolio — which is exactly where the interesting answer was.
 The loop is capped at nine steps.
 
+**What it does when a call fails.** Every step in the trace carries its own status — `ok`, `partial` (the call answered
+but part of the reading was not there, such as a quiet book with no trades above the floor) or `error` — and the run
+ends with a printed stop reason: *applicable checks completed*, *evidence incomplete* (naming the check) or *step limit
+reached*. A failed call never becomes a finding: the checks panel shows what the run needed and what it got, and if one
+of the required reads is missing the memo returns **not concluded** and no score. The two tests
+`test_missing_chain_read_withholds_the_verdict` and `test_unpriced_holdings_are_an_unknown_not_a_flag` pin that
+behaviour offline, with the outage injected rather than fetched.
+
+**What the last step does not prove.** `getSlot` returns a slot number, not a wall-clock time, and it says nothing about
+when the earlier CoinGecko readings were valid; the evidence table prints each reading's own timestamp instead.
+
 ## How the CoinGecko API is used
 
 CoinGecko is the whole market layer: without it there are no pools, no trades, no holders, no words. Each run makes
@@ -123,15 +134,17 @@ table:
 | Mint authority live | +25 | a live mint authority can increase supply at will |
 | Freeze authority live | +15 | a live freeze authority can stop transfers |
 | Top-10 holder share | +20 at ≥ 50 %, +10 at ≥ 30 % | CoinGecko distribution, cross-checked against the holder rows |
-| Pool liquidity | +25 under $25k, +10 under $100k | sum of `reserve_in_usd` over every pool |
+| Pool liquidity | +25 under $25k, +10 under $100k | sum of `reserve_in_usd` over the pools CoinGecko returned for the token |
 | Turnover | +10 at ≥ 3× | 24h volume over pool liquidity — the book being churned |
-| One wallet's share of recent volume | +15 at ≥ 50 %, +8 at ≥ 35 % | from the pool trades |
-| Profiled wallet with ≥ 20 unpriced tokens | +5 | the pattern of an airdrop farmer or a serial rug participant |
+| One wallet's share of fetched volume | +15 at ≥ 50 %, +8 at ≥ 35 % | trades above a $200 floor in the two busiest pools; the window is printed next to the number |
+| Profiled wallet with ≥ 20 unpriced tokens | 0 | reported as an unknown: CoinGecko returned those holdings without a price, and the cause is not in the data (see *What the numbers can and cannot say*) |
 
-`investigable` under 25, `caution` under 55, otherwise `avoid`. The label is Sextant's; the readings under it are
-CoinGecko's and the chain's.
+`investigable` under 25, `caution` under 55, otherwise `avoid`. When a required check is missing — no token record, no
+pool data, no mint account read, or no holder table — the run returns **not concluded** with no score at all, and says
+which check was missing; a score built on a missing check would read as a conclusion the evidence does not support. The
+label is Sextant's; the readings under it are CoinGecko's and the chain's.
 
-**The number guard.** Every sentence in the memo is built from the readings, and every number in it is checked against
+**The number guard.** Every number in the memo is built from the readings, and every number in it is checked against
 the set of numbers those readings contain (`sextant/memo.py:unsupported_numbers`); a claim that states a number no
 reading holds is printed with an `unverified numbers:` line. The same guard polices the optional language layer: with
 `OPENAI_API_KEY` set, a model may phrase the closing paragraph, and if it writes a number the evidence does not contain
@@ -170,7 +183,7 @@ HOST=127.0.0.1
 Optional overrides not in the example: `DB_PATH` (default `data/sextant.db`), `DEMO_MINTS` (the three chips on the front
 page), `HTTP_TIMEOUT`, `COINGECKO_BASE`.
 
-Tests — 16, no network. They exercise the planner's ordering rules, the base58 check, the number guard (invented and
+Tests — 18, no network. They exercise the planner's ordering rules, the base58 check, the number guard (invented and
 rounded numbers alike), and the verdict arithmetic on synthetic evidence:
 
 ```bash

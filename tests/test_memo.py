@@ -81,7 +81,7 @@ def test_one_wallet_behind_volume_is_flagged():
     evidence = [ev("trades_count", 10, "10"), ev("buy_usd", 1.0, "$1"), ev("sell_usd", 1.0, "$1"),
                 ev("top_trader_share_pct", 62.0, "62%")]
     result = memo.build(evidence, facts)
-    assert any("did 62% of the recent traded volume" in flag for flag in result["red_flags"])
+    assert any("did 62% of the fetched volume" in flag for flag in result["red_flags"])
 
 
 def test_unknowns_are_stated_when_sources_are_missing():
@@ -90,3 +90,24 @@ def test_unknowns_are_stated_when_sources_are_missing():
     text = " ".join(result["unknowns"])
     assert "mint account could not be read" in text
     assert "holder table" in text
+
+
+def test_missing_chain_read_withholds_the_verdict():
+    """An outage is not a finding: if the mint could not be read, no verdict is given."""
+    facts = _facts(mint_on_chain=None)
+    facts["mint_on_chain"] = {}
+    evidence = [ev("liquidity_usd", 400000.0, "$400,000"), ev("top10_pct", 12.0, "12.00%")]
+    result = memo.build(evidence, facts)
+    assert result["verdict"]["label"] == "not concluded"
+    assert result["verdict"]["score"] is None
+    assert result["coverage"]["complete"] is False
+    assert "Mint account on chain" in result["coverage"]["missing"]
+    assert "No verdict is given" in result["verdict"]["summary"]
+
+
+def test_unpriced_holdings_are_an_unknown_not_a_flag():
+    facts = _facts()
+    facts["wallets"] = [{"address": "W1", "unpriced": 30, "tokens": 31, "value_usd": 12.0}]
+    result = memo.build([ev("liquidity_usd", 400000.0, "$400,000")], facts)
+    assert not any("rug" in flag.lower() or "airdrop" in flag.lower() for flag in result["red_flags"])
+    assert any("without a price" in note for note in result["unknowns"])

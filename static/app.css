@@ -206,3 +206,19 @@ footer a { color: #7d8ea3; }
   header nav { gap: 14px; }
   .venues td.muted, .venues th:last-child { display: none; }
 }
+
+/* coverage panel: what this run could and could not establish */
+.coverage { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 4px 0 14px; background: var(--panel-2, #0d141c); }
+.coverage .cov-label { font: 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: #8fa0b1; }
+.coverage ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.coverage li { font-size: 13.5px; color: #b9c7d6; }
+.coverage li.missing b { color: #f0a86a; }
+.coverage li.not { color: #8fa0b1; }
+.coverage .chip { font: 10px var(--mono); text-transform: uppercase; letter-spacing: .06em; padding: 2px 7px;
+  border-radius: 999px; border: 1px solid var(--line); margin-right: 6px; }
+.coverage.incomplete { border-color: rgba(240,168,106,.4); }
+.coverage .stop { margin: 10px 0 0; font-size: 12.5px; color: #9fb0c1; }
+.step-head .status { font: 10px var(--mono); text-transform: uppercase; letter-spacing: .06em; padding: 1px 6px;
+  border-radius: 999px; border: 1px solid var(--line); color: #8fa0b1; }
+.step-head .status.partial { color: #e8b96a; }
+.step-head .status.error { color: #f07a7a; }

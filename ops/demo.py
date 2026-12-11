@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import subprocess
 import sys
 import time
@@ -36,6 +37,35 @@ def investigate(mint: str) -> dict:
         return json.loads(response.read().decode())
 
 
+def thin_token() -> str | None:
+    """The thinnest token on MoveBrief's latest trending brief, for the contrast case."""
+    try:
+        request = urllib.request.Request("https://check.amerb.com/movebrief/api/digest",
+                                         headers={"User-Agent": "Sextant-demo/1.0"})
+        with urllib.request.urlopen(request, timeout=120) as response:
+            data = json.loads(response.read().decode())
+    except Exception:
+        return None
+    rows = [t for t in data.get("tokens", []) if t.get("ok")]
+    rows.sort(key=lambda t: (t.get("market") or {}).get("reserve_usd") or 1e18)
+    for row in rows:
+        reserve = (row.get("market") or {}).get("reserve_usd") or 0
+        if 0 < reserve < 150_000:
+            return row["mint"]
+    return None
+
+
+def approx_money(value: float | None) -> str:
+    """A number that survives a few minutes of drift: 3293432 -> 'about $3.3 million'."""
+    if not value:
+        return "nothing"
+    if value >= 1_000_000:
+        return f"about ${value / 1_000_000:.1f} million"
+    if value >= 10_000:
+        return f"about ${round(value / 1_000) * 1_000:,.0f}"
+    return f"about ${value:,.0f}"
+
+
 def prepare() -> None:
     data = investigate(MINT)
     memo, run = data["memo"], data["run"]
@@ -43,28 +73,49 @@ def prepare() -> None:
     claims = [claim["text"] for claim in memo["claims"]]
     flags = memo["red_flags"]
     flow = steps.get("pool_flow", {})
+    facts = run.get("facts") or {}
+    pools_fact = facts.get("pools") or {}
+    flow_fact = facts.get("pool_flow") or {}
     wallet = steps.get("wallet_profile", {})
     pools = steps.get("pools", {})
+    thin_mint = thin_token()
+    thin = investigate(thin_mint) if thin_mint else None
+    contrast = None
+    if thin:
+        tmemo = thin["memo"]
+        flag = (tmemo["red_flags"] or tmemo["observations"] or [""])[0]
+        same = tmemo["verdict"]["label"] == memo["verdict"]["label"]
+        contrast = (f"Now the same agent on the thinnest token on today's list: {tmemo['verdict']['headline']}, "
+                    f"score {tmemo['verdict']['score']:.0f}. "
+                    + ("Same label, a different reason: " if same else "Same six checks, a different answer: ")
+                    + f"{flag} The run prints which readings produced it.")
     segments = [
         ("A wallet screen shows a Solana token's price. It cannot show you who is buying it, whether the supply can "
          "still grow, or what else the wallet behind the volume is holding. Sextant is an agent that reads all of that, "
          "and shows every step it took to get there.", "home"),
         ("Start with an address. The agent does not run a fixed script: it reads one fact, then decides what to read "
          "next, and prints that decision beside every tool call.", "start"),
-        (f"Here is the first one: {steps['pools']['summary']}", "pools"),
-        (f"Then the trades: {flow.get('summary', 'it reads the trades behind the move')}", "flow"),
+        (f"Here is the first one: {pools_fact.get('pool_count', 0)} pools holding {approx_money(pools_fact.get('liquidity_usd'))}, "
+         f"with {approx_money(pools_fact.get('volume_h24'))} traded in 24 hours.", "pools"),
+        (f"Then the trades, and this is the number a chart never shows: about {flow_fact.get('trades', 0)} trades in "
+         f"the fetched window, {approx_money(flow_fact.get('buy_usd'))} bought against "
+         f"{approx_money(flow_fact.get('sell_usd'))} sold.", "flow"),
         (f"One wallet behind that much of the volume is worth a look, so it reads that wallet's other holdings, then "
          f"asks the chain itself for the supply and the authorities: {wallet.get('summary', '')}", "wallet"),
-        ("What comes out is a memo, not a score. The number on the left is what the six checks add up to. Every "
-         "sentence under it is a fact, and the readings that produced it are listed underneath.", "verdict"),
-        (f"Two things make this auditable. The claims carry the keys of the readings that support them — {claims[0]} — "
-         f"and anything the agent could not establish is written down instead of guessed: the holder labels are "
-         f"CoinGecko's, not identities, and the deployer's history is outside this data.", "claims"),
+        (f"The verdict: {memo['verdict']['headline']}, score {memo['verdict']['score']:.0f} out of a hundred. "
+         f"{memo['verdict']['summary']} Every number under it is checked against a reading, and the reading is printed "
+         f"beside it.", "verdict"),
+        ("Two things make this auditable. Each claim carries the keys of the readings that support it, and the "
+         "checks panel above it lists what this run needed and what it got. Anything the agent could not establish "
+         "is written down instead of guessed: the holder labels are CoinGecko's, not identities, and the deployer's "
+         "history is outside this data.", "claims"),
         ("The last panel is the whole evidence set: each reading, its value, the endpoint it came from, and the second "
          "it was read. Copy a row into a spreadsheet and you can rebuild the verdict yourself.", "evidence"),
+        *(([(contrast, "thin")]) if contrast else []),
         ("Sextant. Due diligence with the receipts.", "close"),
     ]
-    PLAN.write_text(json.dumps({"mint": MINT, "segments": segments, "verdict": memo["verdict"],
+    PLAN.write_text(json.dumps({"mint": MINT, "thin_mint": thin_mint, "thin_run": (thin or {}).get("memo", {}).get("run_id"),
+                                "segments": segments, "verdict": memo["verdict"],
                                 "claims": claims, "flags": flags}, indent=1))
     print("verdict:", memo["verdict"]["headline"], "| steps:", len(run["steps"]))
     for text, cue in segments:
@@ -157,7 +208,9 @@ def main() -> None:
         return
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(args=["--no-sandbox"])
+        browser = p.chromium.launch(args=["--no-sandbox"],
+                                    env={**os.environ,
+                                         "LD_LIBRARY_PATH": "/workspace/.libs/usr/lib/x86_64-linux-gnu"})
         context = browser.new_context(viewport={"width": 1440, "height": 900},
                                       record_video_dir=str(RAW), record_video_size={"width": 1440, "height": 900})
         page = context.new_page()
@@ -199,7 +252,16 @@ def main() -> None:
         page.screenshot(path=str(SHOTS / "5-evidence.png"))
         page.screenshot(path=str(SHOTS / "2-run.png"), full_page=True)
         cue(8)
-        page.wait_for_timeout(1200)
+        plan = json.loads(PLAN.read_text())
+        if plan.get("thin_run"):
+            page.goto(f"{BASE}/report/{plan['thin_run']}", wait_until="networkidle", timeout=120000)
+            page.wait_for_selector("#memo", timeout=60000)
+            page.locator("#verdict").scroll_into_view_if_needed()
+            page.wait_for_timeout(600)
+            cue(9)
+            page.wait_for_timeout(1500)
+        else:
+            page.wait_for_timeout(1500)
         video = page.video.path()
         context.close()
         browser.close()
