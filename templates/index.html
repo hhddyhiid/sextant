@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Sextant — an agent that investigates a token and shows its work</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}" />
+<link rel="stylesheet" href="{{ url_for('static', filename='sextant.css') }}" />
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-inner">
+    <div class="brand">
+      <div class="mark"></div>
+      <div>
+        <h1>Sextant</h1>
+        <p>an agent that investigates a Solana token and shows its work</p>
+      </div>
+    </div>
+    <div class="top-meta">
+      <span class="pill">CoinGecko API</span>
+      <span class="pill">Solana RPC</span>
+      <span class="pill">build {{ build }}</span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <p class="kicker">Due diligence, with the receipts</p>
+    <h2>Give it a token address.<br />It reads the market, the chain and the wallets behind the volume,
+      and writes a memo you can audit line by line.</h2>
+    <form id="form" class="launch" autocomplete="off">
+      <input id="mint" name="mint" placeholder="Solana token address (mint)" spellcheck="false" />
+      <button id="go" type="submit">Investigate</button>
+    </form>
+    <p class="hint">Try
+      {% for demo in demos %}<button class="chip" data-mint="{{ demo.mint }}">{{ demo.short }}</button>{% if not loop.last %} · {% endif %}{% endfor %}
+      — or paste any mint from <a href="https://www.coingecko.com/en/coins" target="_blank" rel="noopener">CoinGecko</a>.
+    </p>
+  </section>
+
+  <section id="run" class="run" hidden>
+    <div class="run-head">
+      <div>
+        <p class="kicker">Live trace</p>
+        <h3 id="run-title">Investigating…</h3>
+      </div>
+      <div class="run-meta"><span id="step-count">0</span> tool calls · <span id="clock">0.0s</span></div>
+    </div>
+    <ol id="trace" class="trace"></ol>
+    <div id="memo-slot"></div>
+  </section>
+
+  <section class="how">
+    <h3>What it does, and what it refuses to do</h3>
+    <div class="how-grid">
+      <div>
+        <h4>The loop chooses its own next step</h4>
+        <p>A fixed pipeline runs the same tools for a $40M token and a $40k one. Sextant reads first and decides
+          second: thin liquidity sends it to the holder table; one wallet behind most of the volume sends it to that
+          wallet's other holdings; a live mint authority sends it to the chain for a second opinion. Every choice is
+          printed above the tool it ran.</p>
+      </div>
+      <div>
+        <h4>Two witnesses for the same fact</h4>
+        <p>Supply and authorities come from CoinGecko and again from the mint account on Solana, read through
+          <code>getAccountInfo</code>. When they disagree, the memo says so instead of choosing one.</p>
+      </div>
+      <div>
+        <h4>Numbers are measured, not written</h4>
+        <p>Every number in the memo is checked against the evidence the tools returned
+          (<code>sextant/memo.py:unsupported_numbers</code>). {% if llm %}A model phrases the closing paragraph; a number it
+          invents is rejected and the deterministic wording stands.{% else %}The same guard would police an optional
+          language model, which is switched off on this deployment.{% endif %}</p>
+      </div>
+      <div>
+        <h4>It says what it cannot know</h4>
+        <p>Holder labels are CoinGecko's, not identities. The deployer's history is outside the data. A missing
+          holder table is reported as unknown, never as "clean".</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    Market, pool and holder data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko API</a>
+    (on-chain data by GeckoTerminal) · chain state by Solana RPC.
+    The verdict, the claims and every label are Sextant's own reading of that data, not a CoinGecko field.
+    Nothing here is financial advice.
+  </div>
+</footer>
+
+<template id="step-template">
+  <li class="step">
+    <div class="step-rail"><span class="dot"></span></div>
+    <div class="step-body">
+      <div class="step-head">
+        <code class="tool"></code>
+        <span class="why"></span>
+        <span class="ms"></span>
+      </div>
+      <p class="summary"></p>
+      <details class="ev"><summary></summary><ul class="ev-list"></ul></details>
+    </div>
+  </li>
+</template>
+
+<script src="{{ url_for('static', filename='sextant.js') }}"></script>
+</body>
+</html>

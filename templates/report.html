@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>{{ memo.verdict.headline }} — Sextant</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}" />
+<link rel="stylesheet" href="{{ url_for('static', filename='sextant.css') }}" />
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-inner">
+    <div class="brand">
+      <div class="mark"></div>
+      <div>
+        <h1><a href="/">Sextant</a></h1>
+        <p>{{ run.mint }}</p>
+      </div>
+    </div>
+    <div class="top-meta"><span class="pill">build {{ build }}</span></div>
+  </div>
+</header>
+<main class="wrap">
+  <section class="trace-wrap">
+    <p class="kicker">Trace</p>
+    <ol class="trace">
+      {% for step in run.steps %}
+      <li class="step">
+        <div class="step-body">
+          <div class="step-head"><code class="tool">{{ step.tool }}</code><span class="why">{{ step.reason }}</span>
+            <span class="ms">{{ step.ms }} ms</span></div>
+          <p class="summary">{{ step.summary }}</p>
+        </div>
+      </li>
+      {% endfor %}
+    </ol>
+  </section>
+  {% with memo=memo, run=run %}{% include "_memo.html" %}{% endwith %}
+</main>
+<footer class="foot"><div class="wrap">Market, pool and holder data by
+  <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko API</a> · chain state by Solana RPC.
+  The verdict is Sextant's own reading, not financial advice.</div></footer>
+</body>
+</html>

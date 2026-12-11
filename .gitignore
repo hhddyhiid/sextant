@@ -1,0 +1,18 @@
+# secrets and per-machine state
+.env
+data/
+*.db
+
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# the demo's working files (the finished video is served from the deployment, not the repo)
+demo-audio/
+demo-raw/
+demo.mp4
+demo-sextant.ass
+demo-run.json
+demo-timing.json

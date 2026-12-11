@@ -1,0 +1,77 @@
+{% macro verdict_class(level) %}{% if level == 'bad' %}bad{% elif level == 'warn' %}warn{% else %}ok{% endif %}{% endmacro %}
+
+<div class="memo" id="memo">
+  <div class="verdict {{ verdict_class(memo.verdict.level) }}" id="verdict">
+    <div class="score">
+      <span>{{ '%.0f'|format(memo.verdict.score) }}</span>
+      <small>risk</small>
+    </div>
+    <div class="verdict-text">
+      <p class="kicker">Verdict</p>
+      <h3>{{ memo.verdict.headline }}</h3>
+      <p>{{ memo.verdict.summary }}</p>
+    </div>
+    <div class="verdict-meta">
+      {% if memo.meta %}<span>{{ memo.meta.steps }} tool calls</span><span>{{ memo.meta.seconds }}s</span>{% endif %}
+      {% if memo.run_id %}<a href="/report/{{ memo.run_id }}">permalink</a>{% endif %}
+      {% if memo.explorer %}<a href="{{ memo.explorer }}" target="_blank" rel="noopener">token on Solscan</a>{% endif %}
+    </div>
+  </div>
+
+  {% if memo.narration and memo.narration.text %}
+  <p class="narration">{{ memo.narration.text }} <span class="byline">— phrased by a model, every number checked</span></p>
+  {% endif %}
+
+  <div class="memo-grid">
+    <section class="card-block">
+      <h4>What the evidence says</h4>
+      <ul class="claims">
+        {% for claim in memo.claims %}
+        <li>
+          <p>{{ claim.text }}</p>
+          {% if claim.unsupported %}<p class="bad-num">unverified numbers: {{ claim.unsupported|join(', ') }}</p>{% endif %}
+          <div class="refs">
+            {% for key in claim.evidence %}<span class="ref">{{ key }}</span>{% endfor %}
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <section class="card-block">
+      <h4>Red flags</h4>
+      {% if memo.red_flags %}
+      <ul class="flags">{% for flag in memo.red_flags %}<li>{{ flag }}</li>{% endfor %}</ul>
+      {% else %}<p class="muted">None of the six checks found a flag.</p>{% endif %}
+      {% if memo.observations %}
+      <h4 class="tight">Worth knowing</h4>
+      <ul class="notes">{% for note in memo.observations %}<li>{{ note }}</li>{% endfor %}</ul>
+      {% endif %}
+    </section>
+
+    <section class="card-block">
+      <h4>What this cannot know</h4>
+      <ul class="notes">{% for item in memo.unknowns %}<li>{{ item }}</li>{% endfor %}</ul>
+      <h4 class="tight">What would change the call</h4>
+      <ul class="notes">{% for item in memo.what_would_change %}<li>{{ item }}</li>{% endfor %}</ul>
+    </section>
+  </div>
+
+  <section class="evidence-block">
+    <h4>Evidence</h4>
+    <table class="evidence">
+      <thead><tr><th>Key</th><th>Reading</th><th>Value</th><th>Source</th><th>Read at</th></tr></thead>
+      <tbody>
+        {% for item in run.evidence %}
+        <tr>
+          <td><code>{{ item.key }}</code></td>
+          <td>{{ item.label }}</td>
+          <td class="value">{{ item.display }}</td>
+          <td class="src">{{ item.source }}</td>
+          <td class="at">{{ item.at }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</div>
