@@ -21,7 +21,7 @@ MINT = "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm"   # dogwifhat
 def main() -> None:
     SHOTS.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
-        browser = p.chromium.launch(channel="chromium", args=["--no-sandbox"])
+        browser = p.chromium.launch(args=["--no-sandbox"])
         page = browser.new_context(viewport={"width": 1440, "height": 900}).new_page()
         page.goto(BASE + "/", wait_until="networkidle", timeout=120000)
         page.wait_for_timeout(500)
